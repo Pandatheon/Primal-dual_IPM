@@ -3,3 +3,6 @@ __pycache__/
 *.py[cod]
 *$py.class
 misc/
+slides/
+tests/
+c_generated_code/
