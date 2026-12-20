@@ -340,6 +340,124 @@ def modified_cholesky_GMW(A):
 
     return L, D, E, p
 
+def modified_cholesky_GMW_no_pivot(A):
+    """
+    Compute pivoted GMW modified Cholesky factorization: P(A + E)P^T = LDL^T
+    """
+    n = A.shape[0]
+    L = np.eye(n)
+    D = np.zeros(n)
+    E = np.zeros(n)
+    p = np.arange(n)
+    A_mod = A.astype(float).copy()
+
+    # Calculate global constants for GMW modification
+    diag_A = np.diag(A)
+    gamma_abs = np.max(np.abs(diag_A))
+
+    if n > 1:
+        xi = np.max(np.abs(A - np.diag(diag_A)))
+        nu = np.sqrt(n**2 - 1)
+    else:
+        xi = 0.0
+        nu = 1.0
+
+    eps = np.finfo(float).eps
+    beta_sq = max(gamma_abs, xi / nu, eps)
+    delta = eps * max(gamma_abs + xi, 1.0)
+
+    for j in range(n):
+
+        # 1. GMW Modification
+        if j < n - 1:
+            theta_j = np.max(np.abs(A_mod[j+1:, j]))
+        else:
+            theta_j = 0.0
+
+        c_jj = A_mod[j, j]
+        D[j] = max(delta, abs(c_jj), (theta_j ** 2) / beta_sq)
+        E[j] = D[j] - c_jj
+
+        # 4. Eliminate column and update trailing submatrix
+        if j < n - 1:
+            L[j+1:, j] = A_mod[j+1:, j] / D[j]
+            # Rank-1 update for the remaining submatrix
+            A_mod[j+1:, j+1:] -= D[j] * np.outer(L[j+1:, j], L[j+1:, j])
+
+    return L, D, E, p
+
+def modified_cholesky_GMW_no_bound(A):
+    """
+    Compute pivoted GMW modified Cholesky factorization: P(A + E)P^T = LDL^T
+    """
+    n = A.shape[0]
+    L = np.eye(n)
+    D = np.zeros(n)
+    E = np.zeros(n)
+    p = np.arange(n)
+    A_mod = A.astype(float).copy()
+
+    # Calculate global constants for GMW modification
+    delta = 1e-8
+
+    for j in range(n):
+        # 1. Pivot: Find max diagonal in the remaining submatrix
+        q = j + np.argmax(np.abs(np.diag(A_mod)[j:]))
+
+        # 2. Perform symmetric permutation if needed
+        if q != j:
+            # Swap permutation vector
+            p[j], p[q] = p[q], p[j]
+
+            # Swap rows and columns in A_mod
+            A_mod[[j, q], :] = A_mod[[q, j], :]
+            A_mod[:, [j, q]] = A_mod[:, [q, j]]
+
+            # Swap rows in L (only applied to previously computed columns)
+            if j > 0:
+                L[[j, q], :j] = L[[q, j], :j]
+
+        # 3. GMW Modification
+        c_jj = A_mod[j, j]
+        D[j] = max(delta, abs(c_jj))
+        E[j] = D[j] - c_jj
+
+        # 4. Eliminate column and update trailing submatrix
+        if j < n - 1:
+            L[j+1:, j] = A_mod[j+1:, j] / D[j]
+            # Rank-1 update for the remaining submatrix
+            A_mod[j+1:, j+1:] -= D[j] * np.outer(L[j+1:, j], L[j+1:, j])
+
+    return L, D, E, p
+
+def modified_cholesky_GMW_no_bound_no_pivot(A):
+    """
+    Compute pivoted GMW modified Cholesky factorization: P(A + E)P^T = LDL^T
+    """
+    n = A.shape[0]
+    L = np.eye(n)
+    D = np.zeros(n)
+    E = np.zeros(n)
+    p = np.arange(n)
+    A_mod = A.astype(float).copy()
+
+    # Calculate global constants for GMW modification
+    delta = 1e-8
+
+    for j in range(n):
+        # 3. GMW Modification
+        c_jj = A_mod[j, j]
+        D[j] = max(delta, abs(c_jj))
+        E[j] = D[j] - c_jj
+
+        # 4. Eliminate column and update trailing submatrix
+        if j < n - 1:
+            L[j+1:, j] = A_mod[j+1:, j] / D[j]
+            # Rank-1 update for the remaining submatrix
+            A_mod[j+1:, j+1:] -= D[j] * np.outer(L[j+1:, j], L[j+1:, j])
+
+    return L, D, E, p
+
 # ==========================================
 # Test
 # ==========================================

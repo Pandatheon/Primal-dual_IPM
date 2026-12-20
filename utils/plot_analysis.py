@@ -2,9 +2,9 @@
 Plot QP Riccati solver failures by regularization method and failure status.
 
 - Merges the 3 result CSVs and de-duplicates on (QP_name, Regularization),
-  since the files are overlapping exports of the same 175-problem benchmark.
+  since the files are overlapping exports of the same 170-problem benchmark.
 - Excludes NO_REGULARIZE and Status 0 (success).
-- Failure status: 1 = Unregularized, 2 = Max iterations reached, 3 = NaN encountered.
+- Failure status: 1 = Unregularized, 2 = Max iterations reached, 3 = NaN encountered, 4 = Minimum step size.
 
 Usage:
     from plot_analysis import plot_qp_failures, plot_failures_by_category
@@ -13,6 +13,8 @@ Usage:
 """
 
 import os
+import textwrap
+
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -20,15 +22,15 @@ from matplotlib.patches import Patch
 from matplotlib.colors import LinearSegmentedColormap
 
 try:
-    from utils.plot_stuff import set_ieee_style
+    from utils.plot_stuff import set_ieee_style, pretty_problem
 except ImportError:  # running this file directly from utils/
-    from plot_stuff import set_ieee_style
+    from plot_stuff import set_ieee_style, pretty_problem
 
 
 # Failure status code -> label and colour (status 0 = success, excluded).
 # Same muted, print-friendly family used by plot_stuff.py.
-STATUS_LABELS = {1: "Unregularized", 2: "Max iterations reached", 3: "NaN encountered"}
-STATUS_COLORS = {1: "#4c72b0", 2: "#dd8452", 3: "#c44e52"}
+STATUS_LABELS = {1: "Unregularized", 2: "Max iterations reached", 3: "NaN encountered", 4: "Minimum step size"}
+STATUS_COLORS = {1: "#4c72b0", 2: "#dd8452", 3: "#c44e52", 4: "#8172b3"}
 
 # Sequential ramp for the heatmap, light -> dark in the same muted blue family.
 SEQ_CMAP = LinearSegmentedColormap.from_list(
@@ -95,7 +97,8 @@ def load_category_failures(csv_paths, exclude_methods=("NO_REGULARIZE",)):
     data = data.drop_duplicates(subset=["QP_name", "Regularization"])
     if exclude_methods:
         data = data[~data["Regularization"].isin(exclude_methods)]
-    data = data.assign(category=data["QP_name"].str.split("_").str[0])
+    stem = data["QP_name"].str.replace(r"_FU_.*$", "", regex=True)
+    data = data.assign(category=stem.map(pretty_problem))
 
     n_cat = data.groupby("category")["QP_name"].nunique()
     fail = data[data["Status"] != 0]
@@ -111,7 +114,7 @@ def load_category_failures(csv_paths, exclude_methods=("NO_REGULARIZE",)):
 
 
 def plot_qp_failures(csv_paths, save_path="qp_failures_by_status.pdf",
-                     exclude_methods=("NO_REGULARIZE",), n_problems=175):
+                     exclude_methods=("NO_REGULARIZE",), n_problems=170):
     """Draw a stacked horizontal bar chart of failures per method and save it.
 
     Self-contained figure (no title -- use a caption).
@@ -120,7 +123,8 @@ def plot_qp_failures(csv_paths, save_path="qp_failures_by_status.pdf",
     save_path: output figure path (returned on success).
     """
     ct, n_total = load_failures(csv_paths, exclude_methods)
-    statuses = sorted(STATUS_LABELS)
+    # only the statuses that occur get a bar segment and a legend entry (colours stay fixed per status)
+    statuses = [s for s in sorted(STATUS_LABELS) if ct[s].sum() > 0]
 
     fig, ax = plt.subplots(figsize=(9, max(4.0, 0.62 * len(ct) + 2.0)))
 
@@ -145,7 +149,7 @@ def plot_qp_failures(csv_paths, save_path="qp_failures_by_status.pdf",
                     xytext=(5, 0), textcoords='offset points', fontsize=14)
 
     ax.set_yticks(y)
-    ax.set_yticklabels([m.replace('_', ' ') for m in ct.index])
+    ax.set_yticklabels([m for m in ct.index])
     ax.set_ylim(-0.6, len(ct) - 0.4)
     ax.set_xlim(0, ct["tot"].max() * 1.18)
     ax.set_xlabel(f'Number of failed problems (out of {n_problems})')
@@ -182,14 +186,17 @@ def plot_failures_by_category(csv_paths, save_path="qp_failures_by_category.pdf"
     count, rate, n_cat = load_category_failures(csv_paths, exclude_methods)
     methods, cats = list(count.index), list(count.columns)
 
-    fig, ax = plt.subplots(figsize=(1.0 * len(cats) + 2.5,
+    fig, ax = plt.subplots(figsize=(1.3 * len(cats) + 2.5,
                                     0.55 * len(methods) + 1.8))
     im = ax.imshow(rate.values, cmap=SEQ_CMAP, vmin=0, vmax=100, aspect='auto')
 
     ax.set_xticks(np.arange(len(cats)))
-    ax.set_xticklabels([f'{c}\n(N={n_cat[c]})' for c in cats])
+    # wrap multi-word names so wide labels stay inside their column
+    ax.set_xticklabels([
+    f"{textwrap.fill(c, 10)}\n($n_{{\\mathcal{{P}}}}={n_cat[c]}$)" for c in cats],
+        fontsize=18)
     ax.set_yticks(np.arange(len(methods)))
-    ax.set_yticklabels([m.replace('_', ' ') for m in methods])
+    ax.set_yticklabels(methods, fontsize=16)
     ax.tick_params(length=0)
     _despine(ax, keep=())
 
@@ -220,14 +227,69 @@ def plot_failures_by_category(csv_paths, save_path="qp_failures_by_category.pdf"
     return fig, ax
 
 
+def plot_failures_combined(csv_paths, save_path="qp_failures_combined.pdf",
+                           exclude_methods=("NO_REGULARIZE",), width_in=7.0):
+    count, rate, n_cat = load_category_failures(csv_paths, exclude_methods)
+    ct, n_total = load_failures(csv_paths, exclude_methods)
+    methods, cats = list(count.index), list(count.columns)
+
+    # total column in the same row order; methods without failures get 0
+    st = ct.reindex(methods).fillna(0).astype(int)
+    st_cols = ["tot"]
+    st_count = st[st_cols]
+    st_rate = st_count.divide(n_total.reindex(methods).values, axis=0) * 100
+
+    plt.rcParams.update({"font.family": "serif",
+                         "font.serif": ["Times New Roman", "STIXGeneral", "DejaVu Serif"],
+                         "mathtext.fontset": "stix", "font.size": 8,
+                         "xtick.labelsize": 7.5, "ytick.labelsize": 7.5})
+    fig, (axl, axr) = plt.subplots(
+        1, 2, figsize=(width_in, 0.22 * len(methods) + 0.8), sharey=True,
+        gridspec_kw={"width_ratios": [len(cats), len(st_cols)], "wspace": 0.04})
+
+    # two-word names go on two lines so neighbouring labels don't overlap
+    cat_labels = ["\n".join(c.split(" ", 1)) + f"\n($n_\\mathcal{{P}}$={n_cat[c]})" for c in cats]
+    blocks = [(axl, count, rate, cat_labels),
+              (axr, st_count, st_rate, ["Total"])]
+    for ax, cnt, rt, xlabels in blocks:
+        im = ax.imshow(rt.values, cmap=SEQ_CMAP, vmin=0, vmax=100, aspect="auto")
+        ax.set_xticks(np.arange(cnt.shape[1]))
+        ax.set_xticklabels(xlabels)
+        ax.xaxis.tick_top()
+        ax.set_xticks(np.arange(-0.5, cnt.shape[1], 1), minor=True)
+        ax.set_yticks(np.arange(-0.5, cnt.shape[0], 1), minor=True)
+        ax.grid(which="minor", color="white", linewidth=1.2)
+        ax.tick_params(which="both", length=0)
+        _despine(ax, keep=())
+        for i in range(cnt.shape[0]):
+            for j in range(cnt.shape[1]):
+                ax.text(j, i, str(int(cnt.values[i, j])), ha="center", va="center",
+                        fontsize=7.5, color="white" if rt.values[i, j] >= 50 else "black")
+
+    axl.set_yticks(np.arange(len(methods)))
+    axl.set_yticklabels([m.replace("_", " ") for m in methods])
+    # bold the total column header
+    axr.get_xticklabels()[-1].set_fontweight("bold")
+
+    cb = fig.colorbar(im, ax=[axl, axr], fraction=0.025, pad=0.015)
+    cb.set_label("Failure rate within column (%)")
+    cb.outline.set_visible(False)
+    cb.ax.tick_params(length=0)
+
+    fig.savefig(save_path, bbox_inches="tight", dpi=200)
+    print("saved", save_path, fig.get_size_inches())
+
+
+
 if __name__ == "__main__":
     import sys
-    set_ieee_style()
 
     files = sys.argv[1:] or [
-        "/home/jingtao/Mehrotra_IPM/temp/Full_Hessian_results/qp_results_riccati.csv",
-        "/home/jingtao/Mehrotra_IPM/temp/Inertia_correction_results/qp_results_riccati.csv",
-        "/home/jingtao/Mehrotra_IPM/temp/Riccati-based_results/qp_results_riccati.csv",
+        "/home/jingtao/Mehrotra_IPM/cc_temp/Full_Hessian_results/qp_results_riccati.csv",
+        "/home/jingtao/Mehrotra_IPM/cc_temp/Inertia_correction_results/qp_results_riccati.csv",
+        "/home/jingtao/Mehrotra_IPM/cc_temp/Riccati-based_results/qp_results_riccati.csv",
     ]
-    plot_qp_failures(files)
-    plot_failures_by_category(files)
+    # set_ieee_style()
+    # plot_qp_failures(files)
+    # plot_failures_by_category(files)
+    plot_failures_combined(files)

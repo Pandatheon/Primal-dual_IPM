@@ -8,9 +8,74 @@ import numpy as np
 from matplotlib.ticker import LogLocator
 from matplotlib.patches import Patch
 import matplotlib.ticker as ticker
+import matplotlib.colors as mcolors
 from scipy.stats import gmean
 
 OVERFLOW_THRESHOLD = 1e16
+
+# Display names for the OCP problems, matching the benchmark table in the paper.
+PROBLEM_LABELS = {
+    'pendulum_cons':               'Pendulum',
+    'acrobot':                     'Acrobot',
+    'dubins_car_parallel_parking': 'Dubins car',
+    'furuta_cons':                 'Furuta',
+    'free_flying_robot':           'Flying robot',
+    'robot':                       'Robot arm',
+    'overhead_crane':              'Crane',
+    'moonlander':                  'Moonlander',
+}
+
+# Order used for legends / axes, same as the benchmark table.
+PROBLEM_ORDER = list(PROBLEM_LABELS.values())
+
+# Fixed tab10 colour per method, so a method has the same colour in every figure.
+# Strong colours go to the methods that appear in the most figures.
+METHOD_COLORS = {
+    'NO_REGULARIZE': 'gray',
+    'PM_MIRROR':     'tab:blue',
+    'PM_GMW':        'tab:orange',
+    'H_PROJECT':     'tab:brown',
+    'H_MIRROR':      'tab:red',
+    'H_GMW':         'tab:purple',
+    'INERTIA_LM':    'tab:green',
+    'M_PROJECT':     'tab:pink',
+    'M_MIRROR':      'tab:olive',
+    'M_GMW':         'tab:cyan',
+    'PM_PROJECT':    '#393b79',   # tab10 has no 11th colour; dark indigo from tab20b
+}
+
+
+_TAB10_TO_DEEP = {mcolors.to_hex(t): d for t, d in
+                  zip(sns.color_palette('tab10'), sns.color_palette('deep'))}
+# PM_PROJECT's indigo, softened the way deep softens tab10 (lighter, ~2/3 saturation)
+_TAB10_TO_DEEP['#393b79'] = '#505284'
+
+
+def _deep_version(color):
+    """Same hue in seaborn's muted 'deep' palette (colours outside tab10 unchanged)."""
+    return _TAB10_TO_DEEP.get(mcolors.to_hex(color), color)
+
+
+def method_color_map(methods):
+    """Method -> colour from METHOD_COLORS.
+
+    Names not in the table get unused tab10 colours in CSV order (so a figure
+    with only unknown names looks as before).
+    """
+    methods = list(methods)
+    colors = {m: METHOD_COLORS[m] for m in methods if m in METHOD_COLORS}
+    used = {mcolors.to_hex(c) for c in colors.values()}
+    spare = [c for c in sns.color_palette('tab10') if mcolors.to_hex(c) not in used]
+    unknown = [m for m in methods if m not in colors]
+    for i, m in enumerate(unknown):
+        colors[m] = spare[i % len(spare)]
+    return colors
+
+
+def pretty_problem(name):
+    """Map a raw QP problem stem to its display name (table 3.1)."""
+    name = str(name).strip()
+    return PROBLEM_LABELS.get(name, name.replace('_', ' '))
 
 def set_ieee_style():
     # 1.Times New Roman
@@ -36,14 +101,7 @@ def plot_charts(filename='qp_results.csv'):
     df['Status'] = pd.to_numeric(df['Status'], errors='coerce')
 
     methods = df['Regularization'].unique()
-
-    other_methods = [m for m in methods if m != 'NO_REGULARIZE']
-
-    method_palette = sns.color_palette("tab10", n_colors=len(other_methods))
-    method_colors = dict(zip(other_methods, method_palette))
-
-    if 'NO_REGULARIZE' in methods:
-        method_colors['NO_REGULARIZE'] = 'gray'
+    method_colors = method_color_map(methods)
 
     # Calculate total problems
     if 'x0_id' in df.columns:
@@ -116,16 +174,10 @@ def plot_charts_pos(filename='qp_results.csv'):
 
     methods = df['Regularization'].unique()
 
-    other_methods = [m for m in methods if m != 'NO_REGULARIZE']
-
-    method_palette = sns.color_palette("tab10", n_colors=len(other_methods))
-    method_colors = dict(zip(other_methods, method_palette))
+    method_colors = method_color_map(methods)
 
     linestyles = ['-', '--', ':', '-.']
     method_linestyles = {m: linestyles[i % len(linestyles)] for i, m in enumerate(methods)}
-
-    if 'NO_REGULARIZE' in methods:
-        method_colors['NO_REGULARIZE'] = 'gray'
 
     # Calculate total problems
     if 'x0_id' in df.columns:
@@ -201,6 +253,9 @@ def plot_decomp_flop_worstcase(
         df['Decomp_Flop'].replace('N/A', np.nan), errors='coerce'
     )
 
+    # Colours from the unfiltered CSV, so each method matches its iteration profile.
+    method_colors = method_color_map(df['Regularization'].unique())
+
     exclude = set(exclude)
     targets = [m for m in df['Regularization'].unique() if m not in exclude]
     df = df[df['Regularization'].isin(targets)].copy()
@@ -234,15 +289,16 @@ def plot_decomp_flop_worstcase(
     plt.figure(figsize=(8, 6))
     ax = sns.boxplot(
         data=solved, x='Regularization', y='Decomp_Flop',
-        order=targets, hue='Regularization', palette='deep',
+        order=targets, hue='Regularization', hue_order=targets,
+        palette={m: _deep_version(method_colors[m]) for m in targets},
         showfliers=True, fliersize=3, linewidth=1.0,
         width=0.5, dodge=False, legend=False
     )
     ax.set_yscale('log')
-    ax.set_ylabel('Units in log')
+    ax.set_ylabel('Proxy units')
     ax.set_xlabel('')
     ax.set_xticks(range(len(targets)))
-    ax.set_xticklabels([t.replace('_', ' ') for t in targets], rotation=45, ha='right')
+    ax.set_xticklabels(targets, rotation=45, ha='right')
     ax.tick_params(direction='in', length=4, width=1)
 
     ymax = solved['Decomp_Flop'].max()
@@ -357,10 +413,10 @@ def plot_indefiniteness_coverage(csv_path, save_path=None):
     """Indefiniteness coverage of a QP benchmark set as THREE independent,
     self-contained figures (no titles -- use captions):
 
-        1. scatter : breadth (indefinite-stage rate) vs depth (|lambda_min|),
+        1. scatter : breadth (indefinite-stage rate) vs depth (|nu_min|),
                      one soft colour/marker per OCP, quadrant annotations.
         2. breadth : single-colour histogram of the indefinite-stage rate.
-        3. depth   : single-colour histogram of |lambda_min| (log x-axis).
+        3. depth   : single-colour histogram of |nu_min| (log x-axis).
 
     Returns {name: (fig, ax)}. `save_path` acts as a stem, e.g.
     "coverage.pdf" -> coverage_scatter.pdf / _breadth.pdf / _depth.pdf .
@@ -411,11 +467,11 @@ def plot_indefiniteness_coverage(csv_path, save_path=None):
         m = df['problem'] == p
         ax.scatter(rate[m], sev[m], s=46, marker=mk[p],
                    facecolor=colors[p], edgecolor='white', linewidth=0.6,
-                   alpha=0.92, label=p, zorder=3)
+                   alpha=0.92, label=pretty_problem(p), zorder=3)
     ax.set_yscale('log')
     ax.set_xlim(-0.03, 1.05)
     ax.set_xlabel('Indefinite-stage rate')
-    ax.set_ylabel(r'$|\lambda_{\min}|$ of the reduced Hessian')
+    ax.set_ylabel(r'$|\nu_{\min}|$ of the reduced Hessian')
     ax.yaxis.set_major_locator(LogLocator(base=10, numticks=12))
     ax.grid(True, which='major', ls='-', lw=0.5, color='#ededed', zorder=0)
     ax.grid(True, which='minor', ls=':', lw=0.3, color='#f4f4f4', zorder=0)
@@ -426,8 +482,8 @@ def plot_indefiniteness_coverage(csv_path, save_path=None):
     ax.axvline(rmed, color='#b5b5b5', lw=0.8, alpha=0.8, zorder=1)
     ax.axhline(smed, color='#b5b5b5', lw=0.8, alpha=0.8, zorder=1)
 
-    ax.legend(title='OCP problem', loc='upper center', ncol=5, frameon=False,
-              fontsize=8.5, title_fontsize=9, bbox_to_anchor=(0.5, -0.16),
+    ax.legend(title='OCP problem', loc='upper center', ncol=4, frameon=False,
+              fontsize=14, title_fontsize=15, bbox_to_anchor=(0.5, -0.16),
               columnspacing=1.2, handletextpad=0.3)
     _save(fig_s, 'scatter')
 
@@ -457,7 +513,7 @@ def plot_indefiniteness_coverage(csv_path, save_path=None):
     axd.hist(sev, bins=logbins,
              color=HIST_FILL, edgecolor=HIST_EDGE, linewidth=0.6)
     axd.set_xscale('log')
-    axd.set_xlabel(r'$|\lambda_{\min}|$ of the reduced Hessian')
+    axd.set_xlabel(r'$|\nu_{\min}|$ of the reduced Hessian')
     axd.set_ylabel('number of QPs')
     axd.grid(True, axis='y', ls='-', lw=0.5, color='#ededed')
     axd.set_axisbelow(True)
@@ -486,9 +542,9 @@ def plot_stage_indefiniteness_source(csv_path, save_path=None):
            'both':     '#8172b3',    # soft purple
            'P only':   '#4c72b0',    # soft blue
            'neither':  '#8c8c8c'}
-    LABEL = {'R only': r'$R \prec 0$ only',
-             'both':   r'both',
-             'P only': r'$P \prec 0$ only'}
+    LABEL = {'R only': r'$\mathit{R\ only}$',
+             'both':   r'$\mathit{both}$',
+             'P only': r'$\mathit{P\ only}$'}
 
     def load_stage_diagnostics(csv_path):
         df = pd.read_csv(csv_path)
@@ -579,7 +635,7 @@ def plot_stage_indefiniteness_source(csv_path, save_path=None):
         left = left + w
 
     axg.set_yticks(y)
-    axg.set_yticklabels([f"{f.replace('_', ' ')}  (n={int(tot[f])})" for f in fam_order])
+    axg.set_yticklabels([f"{pretty_problem(f)}  (n={int(tot[f])})" for f in fam_order])
     axg.set_ylim(-0.6, len(fam_order) - 0.4)
     axg.set_xlim(0, 1)
     axg.xaxis.set_major_formatter(ticker.PercentFormatter(xmax=1))
@@ -608,5 +664,7 @@ if __name__ == "__main__":
         plot_charts_pos('qp_results_pos.csv') if Path('qp_results_pos.csv').exists() else print("qp_results_pos.csv not found, skipping.")
         plot_decomp_flop_worstcase('qp_results_riccati.csv') if Path('qp_results_riccati.csv').exists() else print("qp_results_riccati.csv not found, skipping.")
     else:
+        plt.rcParams.update({'font.size': 22, 'axes.labelsize': 22,
+                     'xtick.labelsize': 21, 'ytick.labelsize': 21, 'legend.fontsize': 20})
         plot_indefiniteness_coverage('qp_diagonstics.csv', save_path='indefiniteness_coverage.pdf') if Path('qp_diagonstics.csv').exists() else print("qp_diagonstics.csv not found, skipping.")
         plot_stage_indefiniteness_source('qp_stage_diagnostics.csv', save_path='stage_indefiniteness.pdf') if Path('qp_stage_diagnostics.csv').exists() else print("qp_stage_diagnostics.csv not found, skipping.")

@@ -393,7 +393,7 @@ class QpSolver:
 
     def _compute_step(self, prev_sol:iterate_sol)-> iterate_sol:
         '''Compute the search direction by solving the KKT system with Riccati recursion.'''
-        feedback = self.solver.backward_sweep(self.rhs, prev_sol=prev_sol)
+        feedback = self.solver.backward_sweep(self.rhs) if self.solver.factorize(prev_sol) else None
         delta_dict = self.solver.forward_sweep(prev_sol, feedback) if feedback is not None else None
         return delta_dict
 

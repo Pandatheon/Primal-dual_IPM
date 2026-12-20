@@ -6,7 +6,7 @@ from QP_template.QP_base import BaseQP
 from solvers.RiccatiQpSolver import QpSolver
 from solvers.Regularization_config import reg_list, Refer_list
 
-from acados_template import AcadosCasadiOcpQpSolver, AcadosOcpQp, AcadosOcpQpSolver, AcadosOcpQpOptions
+from acados_template import AcadosCasadiOcpQpSolver, AcadosOcpQp, AcadosOcpQpSolver, AcadosOcpQpHpipmOptions
 
 CSV_COLUMNS = [
     "QP_name",
@@ -45,20 +45,39 @@ def run_benchmark(qp_json_paths: list[Path], methods: list[str], output_path: Pa
     methods = ['Prototype', 'HPIPM']
 
     for qp_path in qp_json_paths:
+        print("*" * 50)
         print(f"QP loaded from {qp_path}")
         for method in methods:
             print("-" * 50)
             print(f"Method: {method}")
             if method == 'HPIPM':
-                opts = AcadosOcpQpOptions()
+                # opts = AcadosOcpQpHpipmOptions()
+                # opts.hpipm_mode = 'CUSTOMIZED'
+                # opts.mu0 = 1e1
+                # opts.ric_alg = 0
+                # opts.tol_stat = 1e-6
+                # opts.tol_eq = 1e-8
+                # opts.tol_ineq = 1e-8
+                # opts.tol_comp = 1e-6
+                # opts.iter_max = 100
+
+                opts = AcadosOcpQpHpipmOptions()
+                opts.hpipm_mode = 'SPEED'
                 opts.mu0 = 1e1
-                opts.hpipm_mode = 'CUSTOMIZED'
                 opts.ric_alg = 0
                 opts.tol_stat = 1e-6
                 opts.tol_eq = 1e-8
                 opts.tol_ineq = 1e-8
                 opts.tol_comp = 1e-6
-                opts.iter_max = 100
+                opts.lam0_min = 1e-12
+                opts.t0_min = 1e-12
+                opts.lam_min = 1e-12
+                opts.t_min = 1e-12
+                # opts.tau_min = 1e-12
+                opts.alpha_min = 0.0
+                opts.iter_max = 120
+                opts.m_safe = 0.5
+                opts.reg_prim = 0.0
 
                 qp = BaseQP()
                 qp.populate_from_json(str(qp_path))
@@ -72,7 +91,7 @@ def run_benchmark(qp_json_paths: list[Path], methods: list[str], output_path: Pa
             else:
                 qp = BaseQP()
                 qp.populate_from_json(str(qp_path))
-                qp_solver = QpSolver(qp, reg='NO_REG', type='Riccati', mehrotra=True, globalization=False)
+                qp_solver = QpSolver(qp, reg='NO_REGULARIZE', mehrotra=True, globalization=False)
 
             cost = None
             iter = None
@@ -80,6 +99,7 @@ def run_benchmark(qp_json_paths: list[Path], methods: list[str], output_path: Pa
                 if method == 'HPIPM':
                     status = qp_solver.solve()
                     iter = qp_solver.get_stats("iter")
+                    print(f"HPIPM solved in {iter} iterations with status {status}")
                 elif method == 'IPOPT':
                     qp_solver.solve()
                     iter = qp_solver.get_stats("iter")

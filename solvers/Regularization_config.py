@@ -7,10 +7,12 @@ Block_Hessian_reg = ['H_PROJECT', 'H_MIRROR', 'H_GMW']
 
 Block_reduced_Hessian_reg = [
     'M_PROJECT', 'M_MIRROR', 'M_GMW', 
-    'PM_PROJECT', 'PM_MIRROR', 'PM_GMW'
+    'PM_PROJECT', 'PM_MIRROR', 'PM_GMW',
+    # trial methods below
+    'PM_PRESERVE'
     ]
 
-Iteration_based_reg = ['INERTIA_LM', 'PRECOMPUTE']
+Iteration_based_reg = ['INERTIA_LM', 'PRECOMPUTE', 'M_INERTIA_LM']
 
 reg_list = no_reg + Block_Hessian_reg + Block_reduced_Hessian_reg
 

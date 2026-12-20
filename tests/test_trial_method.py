@@ -53,19 +53,20 @@ def run_benchmark(qp_json_paths: list[Path], methods: list[str], output_path: Pa
         print(f"Deleted existing {output_path} to start fresh.")
 
     methods = [
-            'NO_REGULARIZE',
+            # 'NO_REGULARIZE',
             # 'PROJECT_H',
             # 'M_STAGE_SE', 
-            # 'M_STAGE_MIRROR',
+            # 'M_MIRROR',
             'PM_MIRROR',
             # 'RP_STAGE_MIRROR',
-            # 'PM_STAGE_PROJECT',
+            # 'PM_PROJECT',
             # 'PM_STAGE_MINPROJECT',
             # 'PM_STAGE_TUNEDMIRROR',
             # 'PM_STAGE_SE',
-            'PM_GMW',
+            # 'PM_GMW',
             'INERTIA_LM',
-            # 'INERTIA_LM_RE',
+            # "M_INERTIA_LM",
+            "PM_PRESERVE",
             # 'PRECOMPUTE',
             # 'IPOPT',
             ]
@@ -80,12 +81,12 @@ def run_benchmark(qp_json_paths: list[Path], methods: list[str], output_path: Pa
                 qp_solver = SqpQpSolver(qp, reg='PROJECT')
             elif method == 'IPOPT':
                 qp = AcadosOcpQp.from_json(json_file_path=str(qp_path))
-                opts = {'ipopt': {'print_level': 0, 'max_iter': 100, 'sb': 'yes'}}
+                opts = {'ipopt': {'print_level': 0, 'max_iter': 60, 'sb': 'yes'}}
                 qp_solver = AcadosCasadiOcpQpSolver(qp, solver='ipopt', solver_opts=opts)
             else:
                 qp = BaseQP()
                 qp.populate_from_json(str(qp_path))
-                qp_solver = QpSolver(qp, reg=method, type='Riccati', mehrotra=False, globalization=True)
+                qp_solver = QpSolver(qp, reg=method, type='Riccati', mehrotra=False, globalization=False)
 
             cost = None
             iter = None
@@ -121,9 +122,8 @@ def run_benchmark(qp_json_paths: list[Path], methods: list[str], output_path: Pa
             )
 
 def main() -> None:
-    # qp_root = Path(__file__).resolve().parent.parent / "cases" / "Tracking_inde_QP_json"
-    # qp_root = Path(__file__).resolve().parent.parent / "cases" / "artificial_qps"
-    qp_root = Path('/home/jingtao/Mehrotra_IPM/tests/QP_json/temp')
+    qp_root = Path(__file__).resolve().parent.parent / "cases" / "Tracking_inde_QP_json"
+    # qp_root = Path('/home/jingtao/Mehrotra_IPM/tests/QP_json/temp')
     qp_json_paths = iter_qp_json_paths(qp_root)
     output_path = Path(__file__).resolve().parent / "temp_results" / "qp_results_riccati.csv"
     run_benchmark(qp_json_paths, reg_list, output_path)

@@ -105,9 +105,10 @@ def main() -> None:
     output_path = Path(__file__).resolve().parent / "qp_results_riccati.csv"
     iter_max = 120
     # methods = no_reg + Block_reduced_Hessian_reg
-    # methods = no_reg + ["PM_MIRROR", "PM_GMW"] + Block_Hessian_reg
-    methods = no_reg + ["PM_MIRROR", "PM_GMW", "INERTIA_LM"]
+    methods = no_reg + ["PM_MIRROR", "PM_GMW"] + Block_Hessian_reg
+    # methods = no_reg + ["PM_MIRROR", "PM_GMW", "INERTIA_LM"]
     # methods = ["IPOPT"]
+    # methods = no_reg + ["PM_MIRROR", "PM_GMW", "INERTIA_LM", "H_PROJECT"]
     run_benchmark(qp_json_paths, methods, output_path, iter_max)
 
 

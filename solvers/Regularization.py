@@ -80,6 +80,12 @@ def stage_regularization(qp, feedback, reduced_hessian, reg_config, stage) -> np
         reduced_hessian_reg = (R_chol @ R_chol.T)[np.ix_(inv_p, inv_p)]
 
     #Trial methods below,
+    elif reg_config.method == 'PM_PRESERVE':
+        R_reg = do_regularization(R_k, reg_config.delta, method="MINPROJECT")
+        P_reg = do_regularization(P_prev, reg_config.delta, method="MINPROJECT")
+
+        reduced_hessian_reg = R_reg + B_k.T @ P_reg @ B_k
+
     elif reg_config.method == 'RP_STAGE_MIRROR':
         # EM R first
         R_reg = do_regularization(R_k, reg_config.delta, method="MIRROR")
@@ -265,7 +271,7 @@ def do_regularization(mat: np.ndarray,
         eigvals_scaled = np.where(eigvals < 0, 0.1 *eigvals, eigvals)
         eigvals_reg = np.maximum(np.abs(eigvals_scaled), delta)
 
-    mat_reg = eigvecs @ np.diag(eigvals_reg) @ eigvecs.conj().T
+    mat_reg = eigvecs @ np.diag(eigvals_reg) @ np.linalg.inv(eigvecs)
     mat_reg = _to_real(mat_reg)
     return mat_reg
 

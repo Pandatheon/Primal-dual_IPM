@@ -1,0 +1,157 @@
+\documentclass[10pt,aspectratio=1610]{beamer} % use option aspectratio=169 or 1610 for wide slides
+% Note: For online presentations via Zoom use the ratio of the screen you want to share
+\usetheme{Rochester}
+
+% load syscop style
+\usepackage{style/syscop}
+
+%--------------------------------------------------
+% TITLE
+%--------------------------------------------------
+
+% NOTE: what's in [ ] goes to footer for the fields title, author and date
+\title[Quick Q\&A]{\huge Quick Q\&A}
+
+
+%--------------------------------------------------
+% Useful packages
+%--------------------------------------------------
+
+\usepackage{amsthm}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{optidef}
+\usepackage{makecell}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{diagbox}
+\usepackage{indentfirst}
+\usepackage{float}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{nicematrix}
+\usepackage{acronym}
+\usepackage{hyperref}
+
+\begin{document}
+
+\InsertTitle
+
+\begin{frame}
+    \frametitle{Inertia Correction}
+    Q:
+    \begin{enumerate}
+        \item Restart factorization from the failing stage or from scratch? 
+        \item Why regularize both $x$ and $u$ instead of only $u$ (likely causing over-regularization on the flying robot problem)?
+    \end{enumerate}
+
+    A:
+    \begin{enumerate}
+        \item from scratch
+        \item yes, but the problem is perhaps adding something to whole horizon
+    \end{enumerate}
+    \begin{figure}
+        \includegraphics[width=0.65\textwidth]{results/inertia_M/iter_flop_profile_qp_results_riccati.pdf}
+    \end{figure}
+\end{frame}
+
+\begin{frame}
+    \frametitle{Conditional Mehrotra Probing}
+    Q: Compare the conditional approach, \emph{only probing during iterations where the Hessian is regularized},
+    against always probing at every iteration.
+
+    A: negative results without knowing why
+    \begin{figure}
+        \includegraphics[width=0.80\textwidth]{results/conditional_probing/iter_flop_profile_qp_results_riccati.pdf}
+    \end{figure}
+
+\end{frame}
+
+\begin{frame}
+    \frametitle{Regularization Target and Terminal Equality}
+
+    Q: The current approach steps back to regularize $P_{k+1}$ and subsequently the recomputed $M_k$. Why not regularize $P_k$ instead to counterbalance?
+
+    A: regularize $P_k$ then $M_{k-1}$? regularize  $M_k$ for local safe guard.
+
+    \vspace{0.5em}
+    Q: Did you remove these instances with terminal equality from your tests? 
+
+    A: YES
+
+\end{frame}
+
+\begin{frame}
+    \frametitle{GMW Algorithm}
+    Extra operation in GMW:
+    \begin{enumerate}
+        \item pivot permutation
+        \item bound scanning
+    \end{enumerate}
+    \setlength{\intextsep}{0pt}
+    \begin{algorithm}[H]
+    \caption{GMW modified Cholesky: $P(A+E)P^\top = LDL^\top$}
+    \small
+    \begin{algorithmic}[1]
+    \State $\gamma \gets \alert{\max_i |a_{ii}|}$, \quad $\xi \gets \alert{\max_{i\neq j} |a_{ij}|}$ \Comment{bound scanning}
+    \State $\beta^2 \gets \max(\gamma,\ \xi/\nu,\ \varepsilon)$, \quad $\nu = \max(1, \sqrt{n^2-1})$, \quad $\delta \gets \varepsilon \max(\gamma+\xi,\, 1)$
+    \State $C \gets A$
+    \For{$j = 1$ \textbf{to} $n$}
+        \State $q \gets \alert{\arg\max_{i \ge j} |c_{ii}|}$, swap rows/columns $j \leftrightarrow q$ \Comment{pivot permutation}
+        \State $\theta_j \gets \alert{\max_{i > j} |c_{ij}|}$ \Comment{bound scanning}
+        \State $d_j \gets \max(\delta,\ |c_{jj}|,\ \theta_j^2/\beta^2)$, \quad $e_j \gets d_j - c_{jj}$
+        \State $l_{ij} \gets c_{ij}/d_j, \quad i > j$
+        \State $c_{ik} \gets c_{ik} - d_j\, l_{ij}\, l_{kj}, \quad i, k > j$
+    \EndFor
+    \end{algorithmic}
+    \end{algorithm}
+    \vspace{0.5em}
+\end{frame}
+
+\begin{frame}
+    \frametitle{GMW Algorithm}
+
+    \begin{figure}
+        \includegraphics[width=0.70\textwidth]{results/GMW/iteration_qp_results_riccati.pdf}
+    \end{figure}
+
+\end{frame}
+
+
+\begin{frame}
+    \frametitle{FYI: improved algorithm}
+    \setlength{\intextsep}{0pt}
+    \begin{algorithm}[H]
+    \caption{Backward pass of improved modified Riccati recursion}
+    \label{alg:improved_modified_riccati_recursion}
+    \small
+    \begin{algorithmic}[1]
+    \color{black!35}
+    \State\textbf{Initialize:} $P_N \gets \tilde{Q}_N$, $p_N \gets \tilde{r}_N^{\mathrm{stat}, x}$, \color{black} $\mathcal{E}(\cdot)$: mirror or GMW strategy \color{black!35}
+    \For{$k = N-1$ \textbf{down to} $0$}
+        \State $P_{k+1}^\mathrm{reg} \gets P_{k+1}$ \Comment{Default with no regularization}
+        \State $\tilde{M}_k \gets \tilde{R}_k + B_k^\top P_{k+1}^\mathrm{reg} B_k$
+    \color{black}
+        \State $L_k \gets \mathrm{Cholesky}(\tilde{M}_k)$
+        \If{factorization fails}
+            \State $P_{k+1}^\mathrm{reg} \gets \mathcal{E}(P_{k+1})$ \Comment{Regularize the cost-to-go matrix}
+            \State $\tilde{M}_k \gets \tilde{R}_k + B_k^\top P_{k+1}^\mathrm{reg} B_k$
+            \State $\tilde{M}_k^\mathrm{reg} \gets \mathcal{E}(\tilde{M}_k)$ \Comment{Regularize the reduced Hessian block}
+            \State $L_k \gets \mathrm{Cholesky}(\tilde{M}_k^\mathrm{reg})$
+        \EndIf
+    \color{black!35}
+        \State $\Gamma_k \gets \tilde{S}_k + B_k^\top P_{k+1}^\mathrm{reg} A_k$
+        \State $K_k \gets -L_k^{-\top} L_k^{-1} \Gamma_k$
+        \State $k_k \gets -L_k^{-\top} L_k^{-1} \left(\tilde{r}_k^{\mathrm{stat}, u} + B_k^\top (P_{k+1}^\mathrm{reg} r_k^{\mathrm{eq}} + p_{k+1})\right)$
+        \State $P_k \gets \tilde{Q}_k + A_k^\top P_{k+1}^\mathrm{reg} A_k + \Gamma_k^\top K_k$
+        \State $p_k \gets \tilde{r}_k^{\mathrm{stat}, x} + A_k^\top (P_{k+1}^\mathrm{reg} r_k^{\mathrm{eq}} + p_{k+1}) + \Gamma_k^\top k_k$
+    \EndFor
+    \end{algorithmic}
+    \end{algorithm}
+\end{frame}
+
+
+\end{document}
