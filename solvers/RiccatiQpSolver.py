@@ -11,7 +11,8 @@ class QpSolver:
     """
     Prototype solver for QPs using primal-dual interior point method with Riccati recursion.
     """
-    def __init__(self, qp:BaseQP, reg:str='NO_REGULARIZE', type:str='Riccati', mehrotra:bool=True, globalization:bool=True):
+    def __init__(self, qp:BaseQP, reg:str='NO_REGULARIZE', type:str='Riccati', mehrotra:bool=True, globalization:bool=True,
+                 t0_init_mode:int=2, mu0_init:float=10.0):
         self.qp = qp
         self.status = -1
         self.centering_param = 1.0
@@ -24,6 +25,7 @@ class QpSolver:
         self.s_min = 1e-12
         self.alpha_min = 0.0
         self.tau_min = 1e-12
+        self.t0_init_mode = t0_init_mode
         self.res_max = {
             'res_stat' : 1e-6,
             'res_eq' : 1e-8,
@@ -60,7 +62,7 @@ class QpSolver:
             rd = [],
             rm = [],
             # tunable parameter, will be updated in each predictor step
-            duality_measure = 10.0,
+            duality_measure = mu0_init,
         )
         self.backup_rm = None
         self.alpha_prim = 0.0
@@ -92,10 +94,32 @@ class QpSolver:
         self.solution.x = [np.zeros(self.qp.nx[k]) for k in range(self.qp.N+1)]
         self.solution.u = [np.zeros(self.qp.nu) for _ in range(self.qp.N)]
         self.solution.pi = [np.zeros((self.qp.nx[k],)) for k in range(self.qp.N+1)]
-        self._initialize_lam_and_s()
-
+        if self.t0_init_mode == 2:
+            self._initialize_lam_and_s_heuristics()
+        else:
+            self._initialize_lam_and_s()
 
     def _initialize_lam_and_s(self):
+        mu0 = self.rhs.duality_measure
+        sqrt_mu0 = np.sqrt(mu0)
+        sqrtsqrt_mu0 = np.sqrt(sqrt_mu0)
+
+        if self.t0_init_mode == 3:  # ratio: sqrt(mu0)
+            lam_init = sqrtsqrt_mu0**3
+            s_init = sqrtsqrt_mu0
+        elif self.t0_init_mode == 1:  # ratio: mu0
+            lam_init = mu0
+            s_init = 1.0
+        elif self.t0_init_mode == 0:  # ratio: 1
+            lam_init = sqrt_mu0
+            s_init = sqrt_mu0
+
+        # per-stage sizes: qp.d[k] holds stage k's (row-masked) inequalities
+        self.solution.lam = [lam_init * np.ones(d_k.size) for d_k in self.qp.d]
+        self.solution.s = [s_init * np.ones(d_k.size) for d_k in self.qp.d]
+
+
+    def _initialize_lam_and_s_heuristics(self):
         self.solution.s = []
         self.solution.lam = []
         thr = 1e-1
