@@ -64,7 +64,7 @@ def run_benchmark(qp_json_paths: list[Path], methods: list[str], output_path: Pa
             else:
                 qp = BaseQP()
                 qp.populate_from_json(str(qp_path))
-                qp_solver = QpSolver(qp, reg=method, type='Riccati', mehrotra=False, globalization=True)
+                qp_solver = QpSolver(qp, reg=method, type='Riccati', mehrotra=2)
 
             cost = None
             iter = None

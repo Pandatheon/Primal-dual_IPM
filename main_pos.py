@@ -51,16 +51,6 @@ def run_benchmark(qp_json_paths: list[Path], methods: list[str], output_path: Pa
             print("-" * 50)
             print(f"Method: {method}")
             if method == 'HPIPM':
-                # opts = AcadosOcpQpHpipmOptions()
-                # opts.hpipm_mode = 'CUSTOMIZED'
-                # opts.mu0 = 1e1
-                # opts.ric_alg = 0
-                # opts.tol_stat = 1e-6
-                # opts.tol_eq = 1e-8
-                # opts.tol_ineq = 1e-8
-                # opts.tol_comp = 1e-6
-                # opts.iter_max = 100
-
                 opts = AcadosOcpQpHpipmOptions()
                 opts.hpipm_mode = 'SPEED'
                 opts.mu0 = 1e1
@@ -78,6 +68,7 @@ def run_benchmark(qp_json_paths: list[Path], methods: list[str], output_path: Pa
                 opts.iter_max = 120
                 opts.m_safe = 0.5
                 opts.reg_prim = 0.0
+                opts.mehr_prob = 2
 
                 qp = BaseQP()
                 qp.populate_from_json(str(qp_path))
@@ -91,7 +82,7 @@ def run_benchmark(qp_json_paths: list[Path], methods: list[str], output_path: Pa
             else:
                 qp = BaseQP()
                 qp.populate_from_json(str(qp_path))
-                qp_solver = QpSolver(qp, reg='NO_REGULARIZE', mehrotra=True, globalization=False)
+                qp_solver = QpSolver(qp, reg='NO_REGULARIZE', mehrotra_mode=2)
 
             cost = None
             iter = None

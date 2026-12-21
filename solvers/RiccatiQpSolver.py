@@ -11,7 +11,8 @@ class QpSolver:
     """
     Prototype solver for QPs using primal-dual interior point method with Riccati recursion.
     """
-    def __init__(self, qp:BaseQP, reg:str='NO_REGULARIZE', type:str='Riccati', mehrotra:bool=True, globalization:bool=True,
+    def __init__(self, qp:BaseQP, reg:str='NO_REGULARIZE', type:str='Riccati', 
+                 mehrotra_mode:int=2, globalization:bool=False,
                  t0_init_mode:int=2, mu0_init:float=10.0):
         self.qp = qp
         self.status = -1
@@ -19,7 +20,7 @@ class QpSolver:
         self.max_iter = 400
         self.delta_aff_dict = None
         self.delta_dict = None
-        self.Mehrotra_step = mehrotra
+        self.mehrotra_mode = mehrotra_mode
         self.globalization = globalization
         self.lam_min = 1e-12
         self.s_min = 1e-12
@@ -466,12 +467,19 @@ class QpSolver:
             # print(f"Iter {self.stat_dict['iter_count']}: centering_param = {self.centering_param:.6e}")
 
             # ### conditonal Mehrotra probing
-            # if self.solver.reg:
-            #     reg_seen = True
-            # use_corrector = self.Mehrotra_step and not reg_seen
+            if self.solver.reg:
+                reg_seen = True
 
-            use_corrector = self.Mehrotra_step
-            if use_corrector:
+            if self.mehrotra_mode == 2: # always
+                use_probing = True
+            elif self.mehrotra_mode == 1: # per iteration
+                use_probing = not self.solver.reg
+            elif self.mehrotra_mode == 3: # todo
+                continue
+            elif self.mehrotra_mode == 4: # per QP solve
+                use_probing = not reg_seen
+  
+            if not use_probing:
                 ## predictor-corrector step
                 self.update_rhs_comp(step_type='predictor-corrector')
                 self.delta_dict = self._compute_step(prev_sol)
