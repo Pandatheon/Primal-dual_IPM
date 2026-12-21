@@ -474,10 +474,17 @@ class QpSolver:
                 use_probing = True
             elif self.mehrotra_mode == 1: # per iteration
                 use_probing = not self.solver.reg
-            elif self.mehrotra_mode == 3: # todo
-                continue
+            elif self.mehrotra_mode == 3: # heuristic
+                long_aff_step = self.alpha >= 0.75
+                early = self.stat_dict['iter_count'] <= 6
+                if self.solver.reg:
+                    use_probing = True
+                else:
+                    use_probing = (early or reg_seen) and not long_aff_step
             elif self.mehrotra_mode == 4: # per QP solve
                 use_probing = not reg_seen
+            else:
+                use_probing = False
   
             if not use_probing:
                 ## predictor-corrector step
